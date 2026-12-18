@@ -15,27 +15,14 @@ The simulation core is implemented in C++ (RcppArmadillo). Optional parallel exe
 
 ## Installation
 
-Requires [Rtools](https://cran.r-project.org/bin/windows/Rtools/) on Windows to compile the C++ source.
-
-## Install from Github
+Install from GitHub with [pak](https://pak.r-lib.org/):
 
 ```r
-remotes::install_github("NorwegianVeterinaryInstitute/optilok")
+pak::pak("NorwegianVeterinaryInstitute/optilok")
 ```
 
-## Build from source
-
-```r
-# From GitHub:
-remotes::install_github("NorwegianVeterinaryInstitute/optilok")
-
-# From the package root directory:
-remotes::install_local(".")
-
-# Or build and install manually:
-# R CMD build .
-# R CMD INSTALL optilok_*.tar.gz
-```
+> **Note:** Requires [Rtools](https://cran.r-project.org/bin/windows/Rtools/)
+> on Windows to compile the C++ source.
 
 ---
 
