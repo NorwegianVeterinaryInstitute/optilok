@@ -198,6 +198,14 @@ Suggested reading order for someone new to the package:
 
 The infection functions in `R/model_functions.R` (`lambdait`, `Ij`, `eta`, `kappait`, …) are **not used** by either backend. Only `seqMonth`, `find_neighbors` and `align_A_to_B` are called. Model changes go in the `run_simulation()` setup and in both loops (`run_one_sim_r()` and `src/sim_core.cpp`).
 
+## Funding
+
+This work is co-funded by the European Union under project 101136346
+EUPAHW. Views and opinions expressed are, however, those of the author(s)
+only and do not necessarily reflect those of the European Union or the
+European Research Executive Agency. Neither the European Union nor the
+granting authority can be held responsible for them.
+
 ## Use of generative AI
 
 Generative artificial intelligence tools, including large language models
