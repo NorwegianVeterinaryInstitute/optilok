@@ -9,7 +9,7 @@ vignette: >
 
 The stochastic simulation core is written in C++ and compiled into the package
 via [Rcpp](https://cran.r-project.org/package=Rcpp) and
-[RcppArmadillo](https://cran.r-project.org/package=RcppArmadillo).  This
+[RcppArmadillo](https://cran.r-project.org/package=RcppArmadillo). This
 vignette explains what the C++ code does, why it exists, and how it connects
 to the R layer in `R/sim_function.R`.
 
@@ -297,12 +297,12 @@ if it is already available in memory (non-null means zero-copy is possible);
 `DATAPTR(x)` forces materialisation if it has not happened yet.
 
 On Linux, `mori::share()` produces an ALTREP-backed object whose data lives in
-`/dev/shm`.  When a mirai worker resolves the shared-memory token, the kernel
+`/dev/shm`. When a mirai worker resolves the shared-memory token, the kernel
 maps those pages into the worker's address space without copying.
 `inspect_altrep_cpp` confirms this: `is_altrep = TRUE`, `zero_copy = TRUE`.
 
 On Windows, mori uses Win32 file mapping but materialises to a plain `REALSXP`
-(no ALTREP), so both flags are `FALSE`.  The simulation result is numerically
+(no ALTREP), so both flags are `FALSE`. The simulation result is numerically
 identical in both cases.
 
 ---

@@ -15,27 +15,14 @@ The simulation core is implemented in C++ (RcppArmadillo). Optional parallel exe
 
 ## Installation
 
-Requires [Rtools](https://cran.r-project.org/bin/windows/Rtools/) on Windows to compile the C++ source.
-
-## Install from Github
+Install from GitHub with [pak](https://pak.r-lib.org/):
 
 ```r
-remotes::install_github("NorwegianVeterinaryInstitute/optilok")
+pak::pak("NorwegianVeterinaryInstitute/optilok")
 ```
 
-## Build from source
-
-```r
-# From GitHub:
-remotes::install_github("NorwegianVeterinaryInstitute/optilok")
-
-# From the package root directory:
-remotes::install_local(".")
-
-# Or build and install manually:
-# R CMD build .
-# R CMD INSTALL optilok_*.tar.gz
-```
+> **Note:** Requires [Rtools](https://cran.r-project.org/bin/windows/Rtools/)
+> on Windows to compile the C++ source.
 
 ---
 
@@ -197,6 +184,14 @@ Suggested reading order for someone new to the package:
    - `src/sim_core.cpp`: `run_one_sim_cpp()`, the default simulation loop. `run_one_sim_r()` in `R/sim_function.R` is its pure-R mirror.
 
 The infection functions in `R/model_functions.R` (`lambdait`, `Ij`, `eta`, `kappait`, …) are **not used** by either backend. Only `seqMonth`, `find_neighbors` and `align_A_to_B` are called. Model changes go in the `run_simulation()` setup and in both loops (`run_one_sim_r()` and `src/sim_core.cpp`).
+
+## Funding
+
+This work is co-funded by the European Union under project 101136346
+EUPAHW. Views and opinions expressed are, however, those of the author(s)
+only and do not necessarily reflect those of the European Union or the
+European Research Executive Agency. Neither the European Union nor the
+granting authority can be held responsible for them.
 
 ## Use of generative AI
 

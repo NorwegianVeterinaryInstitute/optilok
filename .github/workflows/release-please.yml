@@ -82,16 +82,20 @@ jobs:
             git commit -m "style: update NEWS.md from CHANGELOG.md"
           git push origin "$PR_BRANCH"
 
-      # release-please bumps the version in CITATION.cff (extra-files) but
-      # cannot set dates, so keep date-released at the day the PR was updated.
-      - name: Update date-released in CITATION.cff
+      # release-please bumps the version in CITATION.cff and .zenodo.json
+      # (extra-files) but cannot set dates, so set both to the day the PR
+      # was updated.
+      - name: Update release dates in CITATION.cff and .zenodo.json
         if: ${{ steps.release.outputs.pr }}
         env:
           PR_JSON: ${{ steps.release.outputs.pr }}
         run: |
           PR_BRANCH=$(echo "$PR_JSON" | jq -r '.headBranchName')
-          sed -i "s/^date-released: .*/date-released: $(date -u +%F)/" CITATION.cff
-          git add CITATION.cff
+          DATE=$(date -u +%F)
+          sed -i "s/^date-released: .*/date-released: ${DATE}/" CITATION.cff
+          jq --indent 2 --arg d "${DATE}" '.publication_date = $d' .zenodo.json > .zenodo.json.tmp
+          mv .zenodo.json.tmp .zenodo.json
+          git add CITATION.cff .zenodo.json
           git diff --staged --quiet || \
-            git commit -m "chore: update CITATION.cff date-released"
+            git commit -m "chore: update release dates"
           git push origin "$PR_BRANCH"

@@ -443,7 +443,7 @@ test_that("run_simulation() with PO filter produces valid output", {
   expect_false(any(grepl("^34567|^56789|^67890", farm_names)))
 })
 
-test_that("horizon_idx covers start month plus the horizon (#75)", {
+test_that("horizon_idx covers start month plus the horizon", {
   # Long window: every horizon is start + N months
   expect_equal(horizon_idx(30L, 3L), 1:4)
   expect_equal(horizon_idx(30L, 6L), 1:7)

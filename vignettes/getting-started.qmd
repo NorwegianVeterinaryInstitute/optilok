@@ -42,7 +42,7 @@ sim_data <- load_simulation_data(
 ```
 
 `load_simulation_data()` expands each farm's continuous production runs into
-separate generation rows (e.g. `12345_gen1`, `12345_gen2`). Check what is
+separate generation rows (for example, `12345_gen1`, `12345_gen2`). Check what is
 available before constructing a model:
 
 ```{r}

@@ -277,8 +277,7 @@ identical results.
 - **24-month horizon.** The reference summarises the 3, 6 and 12-month
   horizons over the start month plus 3, 6 or 12 more months, but the
   24-month horizon over the start month plus only 23. The package uses the
-  start month plus 24
-  ([#75](https://github.com/NorwegianVeterinaryInstitute/optilok/issues/75)).
+  start month plus 24.
   Results differ only when `predMnder >= 24`.
 
 ### Minor differences that do not affect results

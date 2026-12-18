@@ -100,7 +100,7 @@ options(optilok.max_workers = 32)
 model$run_simulation(...)
 ```
 
-For repeated calls — e.g. inside a Plumber API that serves many requests — it
+For repeated calls — for example, inside a Plumber API that serves many requests — it
 is more efficient to pre-start daemons once at startup. `run_simulation()`
 detects existing daemons and skips the startup/teardown entirely:
 

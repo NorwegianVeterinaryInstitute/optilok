@@ -24,3 +24,4 @@
 ^pkgdown$
 ^doc$
 ^Meta$
+^\.zenodo\.json$
