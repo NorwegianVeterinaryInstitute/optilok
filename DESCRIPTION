@@ -1,7 +1,7 @@
 Package: optilok
 Type: Package
 Title: Fish Farm PD/ISA Epidemic Simulation
-Version: 0.9.5
+Version: 0.10.0
 Authors@R: c(
     person("Novica", "Nakov", , "novica.nakov@vetinst.no", role = c("aut", "cre"),
            comment = c(ORCID = "0009-0005-7773-7718")),

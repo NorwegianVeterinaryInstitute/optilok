@@ -1,3 +1,9 @@
+# optilok 0.10.0
+
+## Documentation
+
+* prepare first public release ([#1](https://github.com/NorwegianVeterinaryInstitute/optilok/issues/1)) ([43b604e](https://github.com/NorwegianVeterinaryInstitute/optilok/commit/43b604ee7d91625396710a6833c347ec240f0087))
+
 # optilok 0.9.5
 
 Development up to and including 0.9.5 happened in a private repository;
