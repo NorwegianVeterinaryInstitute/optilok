@@ -19,3 +19,11 @@ articles:
       - reference-code
       - parallel-execution
       - cpp-internals
+
+home:
+  sidebar:
+    structure: [links, license, community, citation, doi, authors, dev]
+    components:
+      doi:
+        title: DOI
+        text: "[![DOI](https://zenodo.org/badge/github/1501950525.svg)](https://doi.org/10.5281/zenodo.25382685)"
