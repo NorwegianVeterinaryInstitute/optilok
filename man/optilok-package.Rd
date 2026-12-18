@@ -28,7 +28,7 @@ Authors:
 
 Other contributors:
 \itemize{
-  \item Norwegian Veterinary Institute [copyright holder, funder]
+  \item Norwegian Veterinary Institute (ROR: 05m6y3182, \verb{https://ror.org/05m6y3182}) [copyright holder, funder]
 }
 
 }
