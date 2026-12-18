@@ -7,7 +7,9 @@ Authors@R: c(
            comment = c(ORCID = "0009-0005-7773-7718")),
     person("Lars", "Qviller", , "lars.qviller@vetinst.no", role = "aut",
            comment = c(ORCID = "0000-0003-0663-5173")),
-    person("Norwegian Veterinary Institute", role = c("cph", "fnd"))
+    person("Norwegian Veterinary Institute",
+           role = c("cph", "fnd"),
+           comment = c(ROR = "05m6y3182"))
   )
 Description: Stochastic discrete-time SIR simulation of PD and ISA viral spread
     between Norwegian salmon farms, based on Aldrin et al. (2015)
