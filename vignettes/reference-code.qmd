@@ -1,0 +1,296 @@
+---
+title: "Relationship to the original R reference code"
+format: html
+vignette: >
+  %\VignetteIndexEntry{Relationship to the original R reference code}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+The `optilok` package is a re-engineered version of a standalone R simulation
+originally developed for Norwegian veterinary research on PD and ISA spread
+between salmon farms. The original scripts are not part of this package; they
+are available from the package authors. They were used for comparison and
+regression testing during development. This
+vignette documents which parts are unchanged, which have been rewritten, and
+why.
+
+## Original code structure
+
+The reference implementation consists of five files that are sourced at runtime:
+
+| File | Role |
+|---|---|
+| `parametersPD.withoutHC.R` (and variants) | Numeric parameter values |
+| `virus_dispersal_model_class.R` | R6 class definition (`PDModel`) |
+| `model_functions_hydro.R` | List of model sub-functions |
+| `sim_function.R` | Simulation loop wrapped in `create_sim_function()` |
+| `run_virus_simulation.R` | Entry point: loads data, constructs model, runs simulation |
+
+The class constructor calls `source(model_functions_file_path)` and
+`source(sim_function_file_path)` with file paths like
+`"R/simulation_code/model_functions_hydro.R"`. This means the original code
+only works when run from a specific directory layout and cannot be installed as
+a package.
+
+## What is unchanged
+
+### Model formulas (`model_functions_hydro.R` → `R/model_functions.R`)
+
+Every epidemiological formula is identical. The functions below have the same
+mathematical body in both versions:
+
+| Function | Computes |
+|---|---|
+| `lambdajz` | Infectiousness of source farm $j$ based on fish count and weight |
+| `lambdaix` | Susceptibility of target farm $i$ |
+| `lambdabt` | Baseline hazard as a function of time-since-start percentile |
+| `lambdaijDistance` | Distance-decay transmission component (with or without hydrodynamic contact) |
+| `lambdaijContact` | Same-company transmission bonus |
+| `lambdaiOther` | Background infection pressure (`theta0`) |
+| `lambdaiprev` | Carry-forward pressure from farms infected in the preceding six months |
+| `lambdait` | Total force of infection on farm $i$ from source $j$, combining all components |
+| `deltaiSusc` | Indicator that farm $i$ has fish at time $t$ |
+| `Ij` | Effective infectious load at source farm $j$ (one step of the SIR update) |
+| `kappait` | Detection rate at infected farm $i$ |
+| `eta` | Seasonal transmission multiplier |
+| `seqMonth` | Generate a sequence of calendar months |
+| `find_neighbors` | Identify farms within a radius or production zone |
+
+### Simulation logic (`sim_function.R` → `R/sim_function.R`)
+
+The overall simulation algorithm is unchanged:
+
+1. For each Monte Carlo iteration, initialise S, I, R compartments with
+   $I_0$ at the starting farm.
+2. Within each month, run an event-driven `while` loop. Draw exponential
+   waiting times for each possible infection event (`rexp(n) / lambdait`)
+   and each detection event (`rexp(1) / kappait`). Advance to the earliest
+   event; if it is an infection, seed that farm at $I_0$. Repeat until the
+   accumulated time reaches 1 month.
+3. At month end, update SIR compartments with the deterministic transition
+   formula and apply stamping out: if a farm is detected, set future fish
+   counts to NA.
+4. Accumulate per-farm and per-simulation infection counts across horizons
+   of 3, 6, 12, and 24 months.
+
+The reference `sim_function.R` computes force-of-infection values by calling
+`self$model_methods$lambdait()` at each event step inside the while loop. The
+package computes the same quantities from precomputed matrices
+(`lambdajz_mat`, `lambdaix_mat`, `deltaiSusc_mat`, `lambdabt_vec`, etc.) that
+are assembled once before the Monte Carlo loop and passed into the per-iteration
+core. The two evaluation paths are algebraically equivalent but round
+differently; see [Why results are not bit-identical](#not-bit-identical).
+
+### Parameter values (`parametersPD.withoutHC.R` → `R/parameters.R`)
+
+All numeric parameter values are the same. A subset of parameter names were
+renamed for clarity when building the package, but the numbers did not change:
+
+| Reference name | Package name | Value (PD/Distance_only) |
+|---|---|---|
+| `eta0` | `eta0S2` | −2.8062 |
+| `etas1` | `etas1S2` | 0.6617 |
+| `etac1` | `etac1S2` | −0.0316 |
+| `etas2` | `etas2S2` | −0.5698 |
+| `etac2` | `etac2S2` | 0.0806 |
+| `phiF`, `phiS`, `alphaS`, … | same | same |
+
+## What is reimplemented
+
+### Per-iteration simulation core: C++ and pure-R backends
+
+In the reference, the event-driven `while` loop runs entirely in R for each
+Monte Carlo iteration. The package provides two selectable backends with an
+identical interface.
+
+**C++ backend (default):** the loop is implemented in C++ via RcppArmadillo
+(`src/sim_core.cpp`, exported as `run_one_sim_cpp()`).
+
+**Pure-R backend:** `run_one_sim_r()` in `R/sim_function.R` implements the same
+loop in base R. Select it with `options(optilok.backend = "r")` or by passing
+`backend = "r"` to `run_simulation()`. Primary uses are debugging and running in
+environments where C++ compilation is unavailable.
+
+Before dispatching to either backend, `R/sim_function.R` pre-computes matrices
+that are constant across all iterations and passes them in once:
+`lambdajz_mat`, `lambdaix_mat`, `deltaiSusc_mat`, `dist_mat`,
+`contact_cube`, and `lambdabt_vec`. Both backends receive the same precomputed
+matrices and the same per-iteration seed, but they do not produce bit-for-bit
+identical results (see [Why results are not bit-identical](#not-bit-identical)).
+
+### Reproducible per-iteration seeding
+
+The reference code does not have a built-in seeding scheme for multi-iteration
+runs. The package assigns each Monte Carlo iteration its own seed:
+`seed + iter - 1`. This ensures that results are identical whether the
+simulations run sequentially or in parallel, and that individual iterations
+can be reproduced in isolation.
+
+### Parallel execution via mirai
+
+The reference processes iterations sequentially in a `for` loop. The package
+dispatches each iteration as an independent `mirai` task, running across
+available CPU cores. Sequential mode is still available via
+`options(optilok.sequential = TRUE)` — useful for debugging or when mirai
+is not installed.
+
+mirai starts worker processes with `RNGkind` set to `"L'Ecuyer-CMRG"` for
+parallel-safe streams. The calling R session typically uses
+`"Mersenne-Twister"`. Because `set.seed(n)` initialises a different state
+depending on the active generator, a seed passed to a worker would produce a
+completely different random stream than the same seed in the main process.
+`run_simulation()` captures `RNGkind()` from the calling session and restores
+it in each worker before calling `set.seed()`, so sequential and parallel
+execution produce bit-for-bit identical per-simulation results.
+
+### Class construction and parameter loading
+
+The reference constructor sources parameter files from hardcoded relative
+paths (`"R/simulation_code/parametersPD.withoutHC.R"` etc.) at runtime. This
+prevents the code from being installed as an R package.
+
+In `optilok`, parameter sets are pre-loaded into internal named lists
+(`.pd_params_withoutHC`, `.pd_params_constHC`, etc.) in `R/parameters.R`.
+`PDModel$initialize()` selects the correct list with `switch()`. No file
+sourcing occurs at model-construction time.
+
+### Data loading (`extract_generation_info.R` → `load_simulation_data()`)
+
+The reference uses an ad-hoc script (`extract_generation_info.R`) to split
+farms into per-generation rows whenever a farm's fish count drops to zero.
+`load_simulation_data()` formalises this as a documented, testable function
+and applies the company forward-fill that was previously an inline step in
+`run_virus_simulation.R`.
+
+### `tminusentilen_alle` construction and scoping
+
+`tminusentilen_alle` is a data frame mapping calendar months to a nuisance
+parameter used by `lambdabt`. It encodes a linear trend fitted on the
+production dataset (January 2013 – December 2024), parameterised as a ramp
+from −1 to 1 over that window. Months before the window are clamped to −1;
+months after are clamped to 1.
+
+In the reference, the ramp was computed on the fly from the simulation months
+supplied to `run_simulation()` using `tmin_start` and `tmin_end` arguments,
+and the result was stored as a global variable by `run_virus_simulation.R`
+before constructing the model. `sim_function.R` then read it as a free variable
+from the calling environment.
+
+In the package, `tminusentilen_alle` is loaded from a bundled RDS file
+(`inst/extdata/tminusentilen.rds`) that covers the full fitted range. If the
+loaded simulation data extends beyond the RDS coverage (detected via a clip
+month), `load_simulation_data()` appends additional rows clamped to 1.
+`tminusentilen_alle` is a proper field of `PDModel`, injected at construction
+time via `new_model()`, so no global variable is needed.
+
+## Why results are not bit-identical {#not-bit-identical}
+
+The R backend, the C++ backend and the reference implement the same model and
+draw the same random numbers. With the same seed they still do not give
+bit-for-bit identical results across implementations. This section explains
+why.
+
+### Random numbers are shared
+
+The C++ backend has no RNG of its own. `run_one_sim_cpp()` calls R's generator
+through `GetRNGstate()` / `PutRNGstate()` (see `vignette("cpp-internals")`), so
+`Rcpp::rexp()`, `R::rexp()` and `R::rbinom()` draw from the same stream as
+R's `rexp()` and `rbinom()`.
+
+All three implementations draw in the same order. Within each event step, for
+each infected farm in turn, they draw `rexp(n_susceptible)` for the infection
+waiting times, then `rexp(1)` for the detection time. At month end they draw
+`rbinom()` once per infected farm for testing.
+
+### Floating-point evaluation order differs
+
+IEEE 754 arithmetic is not associative: `(a × b) × c` and `a × (b × c)` can
+differ by one unit in the last place (ULP). The implementations compute the
+same formulas in a different order:
+
+- **Rate product.** The reference `lambdait()` evaluates
+  `δᵢ × λ_bt × λ_ix × (dist + contact + prev + θ₀)`. Both package backends
+  evaluate `δᵢ × λ_ix × λ_bt × (…)`.
+- **Function boundaries.** The reference calls `lambdajz()`, `Ij()`,
+  `lambdaijDistance()` and `lambdaijContact()` separately, and computes
+  `λ_jz × I_j` once inside the distance term and again inside the contact term.
+  The package backends compute `λ_jz × I_j` once and reuse it.
+- **Detection time.** The reference and the R backend compute
+  `rexp(1) / κ`. The C++ backend computes `R::rexp(1 / κ)`, which multiplies the
+  unit draw by the rounded `1 / κ`.
+- **Math library and compiler.** The C++ backend evaluates the distance terms
+  with scalar `std::exp()` under compiler optimisation; R uses its own
+  vectorised `exp()`. The two can differ by one ULP for some inputs.
+
+### Effect on simulation outcomes
+
+A one-ULP difference in a rate changes the corresponding waiting time
+`rexp(1) / λ` by a tiny fraction. When two waiting times in the same month
+are that close, the implementations can pick a different shortest waiting
+time, so a different farm is infected or detected first. From then on that
+simulation follows a different stochastic path.
+
+With a 7-farm neighbourhood over a 6-month horizon and 1 000 simulations, this
+affects roughly 1% of simulations. The mean relative difference in per-farm
+infection probabilities is about 0.9–1.1%, an absolute difference of
+0.1–0.2 percentage points for farms with 10–20% infection probability.
+
+| Comparison | Typical mean relative difference |
+|---|---|
+| C++ vs R backend | ~0.9% |
+| C++ vs reference | ~1.0% |
+| R backend vs reference | ~1.1% |
+
+The difference cannot be removed without making all implementations evaluate
+the same function chain in the same order. None of them is wrong.
+
+When per-farm probabilities are sorted, two farms with near-equal
+probabilities can swap rank between implementations. Both produce the same
+set of farms; check with:
+
+```r
+setdiff(rownames(result_a), rownames(result_b))  # should be character(0)
+```
+
+### What a seed guarantees
+
+The implementations agree in distribution, not run by run. A fixed `seed`
+makes a run reproducible within one backend, sequential or parallel. It does
+not make runs identical across backends or against the reference.
+
+To compare implementations, compare aggregate infection fractions over many
+simulations and check that they agree within Monte Carlo error, rather than
+expecting `identical()` results.
+During development, all code paths were run on the same test data with
+matching per-iteration seeds and the results compared this way.
+
+### Reproducing the reference
+
+The reference hard-codes `set.seed(7L + iter - 1L)` inside its Monte Carlo
+loop. In optilok `seed` defaults to `NULL`; passing `seed = 7` gives the same
+per-iteration seeds and therefore the same random draws, but, as above, not
+identical results.
+
+### Bugs fixed from the reference
+
+- **24-month horizon.** The reference summarises the 3, 6 and 12-month
+  horizons over the start month plus 3, 6 or 12 more months, but the
+  24-month horizon over the start month plus only 23. The package uses the
+  start month plus 24
+  ([#75](https://github.com/NorwegianVeterinaryInstitute/optilok/issues/75)).
+  Results differ only when `predMnder >= 24`.
+
+### Minor differences that do not affect results
+
+- **`Recovered` after culling.** The reference sets `Recovered` to `NA` for
+  months after a farm is stamped out; the package backends leave it at 0.
+  `Recovered` is not used in the results.
+- **Zero rates.** In the reference a zero rate gives an infinite waiting time.
+  The package backends use a large finite value instead (the C++ backend skips
+  the farm and keeps `1e15`; the R backend clamps the rate to
+  `.Machine$double.eps`). Either way the event never happens within the month.
+- **`tminusentilen_alle`.** The reference needs it as a global variable when
+  the class is constructed; the package passes it to `new_model()`.
+- **`Distance_only_2020`.** The reference has no branch for this parameter
+  set.

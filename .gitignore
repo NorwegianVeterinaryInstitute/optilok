@@ -1,0 +1,21 @@
+*.Rproj.user
+*.Rhistory
+.Rproj.user
+.positai
+.beads
+.rtk
+docs
+data
+src/*.o
+src/*.so
+src/*.dll
+# br doctor per-run artifacts
+.doctor/
+.codegraph
+CLAUDE.md
+/data-all.qdata
+# draft_simulation_report() output
+/simulation-report*
+/simulation-report_files/
+/doc/
+/Meta/

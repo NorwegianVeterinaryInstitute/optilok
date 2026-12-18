@@ -1,0 +1,24 @@
+engine: plumber2
+
+# Environment variables:
+#
+#   Production (Posit Connect pin):
+#     PDSIM_PIN_NAME           Pin name, e.g. "user/sim_data". Triggers pin-based loading.
+#     CONNECT_SERVER           Posit Connect server URL (used by pins::board_connect()).
+#     CONNECT_API_KEY          Posit Connect API key (used by pins::board_connect()).
+#
+#   Development (local files):
+#     PDSIM_DATA_PATH          Directory with input files. Unset → package testdata.
+#     PDSIM_COMPANY_LAST_MONTH Last month with company data, e.g. "X202405" (default).
+#     PDSIM_TMIN_START         First month for temperature quantile series (optional).
+#     PDSIM_TMIN_END           Last month for temperature quantile series (optional).
+#
+#   Both:
+#     PDSIM_PORT               Listening port (default: 8000).
+
+routes:
+  - api.R
+options:
+  host: 0.0.0.0
+  port: 8000
+  docs: true

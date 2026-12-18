@@ -1,0 +1,62 @@
+---
+title: "{{title}}"
+date: "{{date}}"
+format: html
+---
+
+```{r}
+#| echo: false
+#| message: false
+sim <- readRDS("{{data_rds}}")
+fake_model <- structure(
+  list(simulations = sim$simulations, LD = list(zone_data = sim$zone_data)),
+  class = "PDModel"
+)
+```
+
+## Summary
+
+Disease: **{{disease}}** &middot; Contact mode: **{{contact_mode}}**
+&middot; Starting farm: **{{lok_start}}** &middot; Start month: **{{mnd_start}}**
+
+```{r}
+#| echo: false
+optilok::summarise_infection_probabilities(sim$simulations, "inf_3_months")
+```
+
+## Farm locations
+
+```{r}
+#| echo: false
+#| eval: !expr requireNamespace("maps", quietly = TRUE)
+optilok::plot_simulation_results(fake_model, which = "map")
+```
+
+```{r}
+#| echo: false
+#| eval: !expr !requireNamespace("maps", quietly = TRUE)
+#| results: asis
+cat("_Map skipped: install the 'maps' package to include a farm-location map in this report._")
+```
+
+## Farms by infection risk
+
+```{r}
+#| echo: false
+optilok::plot_simulation_results(fake_model, which = "farms")
+```
+
+## Distribution across simulation iterations
+
+```{r}
+#| echo: false
+optilok::plot_simulation_results(fake_model, which = "distribution")
+```
+
+## Interpretation
+
+_Add your interpretation of these results here._
+
+## Recommendation
+
+_Add your recommendation here._

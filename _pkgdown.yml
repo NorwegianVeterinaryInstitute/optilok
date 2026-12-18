@@ -1,0 +1,21 @@
+url: https://NorwegianVeterinaryInstitute.github.io/optilok/
+
+template:
+  bootstrap: 5
+
+# release-please versions never carry a .9000 suffix, so build only the
+# release site.
+development:
+  mode: release
+
+articles:
+  - title: "Get started"
+    contents:
+      - getting-started
+      - overview
+  - title: "How it works"
+    contents:
+      - simulation-flow
+      - reference-code
+      - parallel-execution
+      - cpp-internals

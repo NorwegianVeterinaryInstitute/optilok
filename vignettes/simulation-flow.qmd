@@ -1,0 +1,112 @@
+---
+title: "Simulation flow"
+format: html
+vignette: >
+  %\VignetteIndexEntry{Simulation flow}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+This vignette shows, step by step, what happens from `new_model()` to the
+results in `model$simulations`. The flow is the same for the C++ backend
+(`run_one_sim_cpp()` in `src/sim_core.cpp`) and the pure-R backend
+(`run_one_sim_r()` in `R/sim_function.R`). See `vignette("cpp-internals")` for
+the C++ code itself.
+
+## From model to results
+
+```{mermaid}
+flowchart TD
+  A["new_model(sim_data)"] --> B["Select parameter set<br/>(R/parameters.R, by Disease and contact_mode)"]
+  B --> C["run_simulation(...)"]
+  C --> D["Validate lokStart and mndStart"]
+  D --> E["Months: mndStart + predMnder"]
+  E --> F["Neighbours: within innenKm or in production zone PO"]
+  F --> G["Subset data to neighbours with fish in the window"]
+  G --> H["Precompute fixed matrices<br/>lambdajz, lambdaix, deltaiSusc,<br/>distances, contacts, lambdabt"]
+  H --> I{"For each simulation<br/>seed + iter - 1<br/>sequential or mirai"}
+  I --> J["One iteration<br/>(C++ or R backend, see below)"]
+  J --> I
+  I -->|all done| K["Summarise per farm and per simulation<br/>over 3, 6, 12 and 24 months"]
+  K --> L["model$simulations"]
+```
+
+Each iteration starts from the same state: every farm susceptible
+(S = 1, I = 0, R = 0) except the starting farm, which gets I = I0 and
+S = 1 − I0.
+
+## One iteration
+
+```{mermaid}
+flowchart TD
+  A{"For each month"} --> B["Event loop: time t = 0"]
+  B --> C["For each infected farm j:<br/>infection waiting time to each susceptible farm, rexp / lambda_ij<br/>detection waiting time, rexp / kappa_j"]
+  C --> D{"Earliest event before t = 1?"}
+  D -->|infection| E["Infect that farm:<br/>I = I0, S = 1 - I0"]
+  D -->|detection| F["No change<br/>(only t advances)"]
+  E --> G["t = event time"]
+  F --> G
+  G --> C
+  D -->|no| H["Month end"]
+  H --> I["Test each infected farm<br/>(not in last month, and only if<br/>month + tidTilUtslaktet is in window):<br/>rbinom(antallTestes, I) > 0"]
+  I -->|positive| J["Stamp out from month + tidTilUtslaktet:<br/>fish, I and S set to NA"]
+  I -->|negative| K
+  J --> K["SIR update for next month"]
+  K --> A
+```
+
+### Event loop
+
+Within a month, time runs from 0 to 1. At each step every infected farm $j$
+draws a waiting time to infect each susceptible farm $i$, `rexp(1) / λᵢⱼ`, and
+a waiting time to its own detection, `rexp(1) / κⱼ`. The detection rate
+$\kappa_j = e^{\kappa_0} I_j$ (`kappa0`) scales with the farm's current infected
+fraction, so heavily infected farms are detected sooner. The earliest event wins
+and time moves forward to it:
+
+- **Infection:** the farm becomes infected with $I = I_0$, $S = 1 - I_0$, and
+  can infect others from the next step.
+- **Detection:** nothing changes except the time. Stamping out is not
+  triggered by this event; it is decided at month end.
+
+The loop ends when no event falls before the end of the month.
+
+### Month end
+
+For each infected farm, except in the last month of the window:
+
+1. **Testing and stamping out.** Only when month $i + \text{tidTilUtslaktet}$
+   still falls inside the window, `antallTestes` fish are tested, with the
+   infected fraction $I$ as the probability that one fish tests positive. If
+   any test is positive, the farm is stamped out from month
+   $i + \text{tidTilUtslaktet}$: its fish count, $I$ and $S$ are set to `NA`
+   for the rest of the window. In months where stamping out would fall
+   outside the window, no farm is tested.
+2. **SIR update.** Farms that still have fish next month move on with
+
+   $$
+   \begin{aligned}
+   e &= \min(\max(\eta_t I, 0), 1) \\
+   I_{t+1} &= (1 - \nu) I_t + e\,S_t \\
+   S_{t+1} &= (1 - e)\,S_t \\
+   R_{t+1} &= 1 - I_{t+1} - S_{t+1}
+   \end{aligned}
+   $$
+
+   where $\eta_t$ is the seasonal transmission multiplier and $\nu$ (`ny`) the
+   monthly recovery rate. Farms with no fish next month get 0.
+
+Neither testing nor the SIR update runs in the last month of the window.
+
+## Results
+
+After all iterations, `run_simulation()` stores in `model$simulations`:
+
+- `output_matrix_farms`: for each farm, the percentage of simulations (0–100)
+  in which it was infected within the first 3, 6, 12 and 24 months.
+- `output_matrix_total`: for each simulation, the number of farms infected
+  within those horizons.
+
+These are stored together with the full
+`Infected_all` array (farms × months × simulations). See
+`vignette("getting-started")` for how to inspect them.

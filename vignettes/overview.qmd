@@ -1,0 +1,271 @@
+---
+title: "Overview: from simulation to API to app"
+format: html
+vignette: >
+  %\VignetteIndexEntry{Overview: from simulation to API to app}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+`optilok` has three layers that can be used independently or together:
+
+1. **R package** — load data, build a model, run the simulation directly in R.
+2. **REST API** — wrap the simulation in a Plumber endpoint so any HTTP client
+   can trigger a run without an R session.
+3. **Shiny app** — a browser UI that talks to the API and shows results on an
+   interactive map.
+
+This vignette walks through all three layers from a user's perspective.
+
+---
+
+## Layer 1 — R package
+
+### Prepare input data
+
+All input files live in a single directory. Point `load_simulation_data()` at
+it:
+
+```r
+library(optilok)
+
+sim_data <- load_simulation_data(
+  data_path          = "/data/pdsim",
+  company_last_month = "X202405",
+  tmin_start         = "X201203",
+  tmin_end           = "X202312"
+)
+```
+
+The function reads fish-count matrices, sea-distance matrices, hydrodynamic
+contact tables, company ownership, and production-zone assignments. It expands
+each farm's continuous production runs into *generation* rows:
+
+```r
+rownames(sim_data$aLaksOgOrretAlle)
+# "10001_gen1" "10001_gen2" "10002_gen1" ...
+```
+
+These generation IDs are used everywhere as farm identifiers.
+
+### Build a model
+
+Choose a disease and contact mode:
+
+```r
+model <- new_model(
+  disease      = "PD",           # or "ISA"
+  contact_mode = "Distance_only", # see table below
+  sim_data     = sim_data
+)
+```
+
+| `disease` | `contact_mode`        | Description                              |
+|-----------|-----------------------|------------------------------------------|
+| `"PD"`    | `"Distance_only"`     | Distance-decay only (Aldrin 2015)        |
+| `"PD"`    | `"Distance_only_2020"`| Distance-decay, refitted April 2020      |
+| `"PD"`    | `"hydro_Yearly"`      | Distance + constant hydrodynamic contact |
+| `"ISA"`   | `"Distance_only"`     | ISA, distance-decay only                 |
+| `"ISA"`   | `"hydro_Yearly"`      | ISA, distance + constant hydro contact   |
+| `"ISA"`   | `"hydro_Monthly"`     | ISA, distance + monthly hydro contact    |
+
+### Run a simulation
+
+Specify the starting farm, the month the outbreak begins, and the neighbourhood
+to consider — either a sea-distance radius or a production zone number:
+
+```r
+model$run_simulation(
+  lokStart        = "10001_gen1",  # generation ID from rownames above
+  mndStart        = "X202001",     # month code from colnames of the data
+  predMnder       = 11,            # 12 months total (start + 11 more)
+  innenKm         = 30,            # neighbourhood radius in km
+  antallTestes    = 5,             # diagnostic tests applied at stamp-out
+  tidTilUtslaktet = 2,             # months from detection to depopulation
+  sims            = 10000          # Monte Carlo iterations
+)
+```
+
+Use `PO = <zone_number>` instead of `innenKm` to restrict the neighbourhood to
+a single production zone.
+
+Results are in `model$simulations`:
+
+```r
+# Infection probability per farm at each time horizon (0–100 %)
+model$simulations$output_matrix_farms
+
+#              inf_3_months inf_6_months inf_12_months inf_24_months
+# 10001_gen1         100.00       100.00        100.00        100.00
+# 10002_gen1          12.40        28.70         51.30         74.90
+# ...
+```
+
+Columns are the fraction of the 10 000 simulations in which that farm had at
+least one infected month within the horizon. The starting farm is always 100 %
+at all horizons.
+
+---
+
+## Layer 2 — REST API
+
+The API exposes the same workflow over HTTP so the simulation can be triggered
+from any language or from the Shiny app.
+
+### Start the server
+
+```bash
+# Uses port 8000 by default; override with PDSIM_PORT
+PDSIM_DATA_PATH=/data/pdsim \
+PDSIM_COMPANY_LAST_MONTH=X202405 \
+Rscript api/run_api.R
+```
+
+The server loads `sim_data` once at startup. Each `/simulate` request builds a
+fresh model from that shared data and runs the simulation.
+
+### Endpoints
+
+**`GET /health`** — confirm the server is running.
+
+```
+HTTP 200  {"status":"ok"}
+```
+
+**`GET /metadata`** — fetch valid farm IDs, month codes, and production zone
+numbers to populate a UI or validate request parameters before calling
+`/simulate`.
+
+```json
+{
+  "farms":  ["10001_gen1", "10001_gen2", "10002_gen1", ...],
+  "months": ["X201201", "X201202", ..., "X202412"],
+  "zones":  [1, 2, 3, ...]
+}
+```
+
+**`POST /simulate`** — run a simulation and return results.
+
+Request body (JSON):
+
+```json
+{
+  "lokStart":        "10001_gen1",
+  "mndStart":        "X202001",
+  "predMnder":       11,
+  "innenKm":         30,
+  "antallTestes":    5,
+  "tidTilUtslaktet": 2,
+  "sims":            10000,
+  "disease":         "PD",
+  "contact_mode":    "Distance_only"
+}
+```
+
+Provide exactly one of `innenKm` or `PO` (not both). `disease` and
+`contact_mode` default to `"PD"` and `"Distance_only"` if omitted.
+
+Response — a JSON object with four keys:
+
+- `output_matrix_farms` — per-farm infection probability at 3 / 6 / 12 / 24
+  months (the primary result used by the Shiny app).
+- `output_matrix_total` — total farms infected per simulation iteration.
+- `Infected_all` — full SIR traces, one entry per simulation per farm per month.
+- `active_LaksOgOrret_sim_all` — which farms were actively stocked, per
+  simulation.
+
+### Example with curl
+
+```bash
+curl -s -X POST http://localhost:8000/simulate \
+  -H "Content-Type: application/json" \
+  -d '{
+    "lokStart": "10001_gen1",
+    "mndStart": "X202001",
+    "predMnder": 11,
+    "innenKm": 30,
+    "antallTestes": 5,
+    "tidTilUtslaktet": 2,
+    "sims": 10000
+  }' | jq '.output_matrix_farms | to_entries | .[0:5]'
+```
+
+---
+
+## Layer 3 — Shiny app
+
+The app is a single-page browser UI that calls the API and renders results on
+an interactive Leaflet map of Norwegian fish farms, with a table of all farms
+ranked by infection risk below it. It needs the shiny, bslib, leaflet, DT,
+httr2 and jsonlite packages.
+
+### Start the app
+
+```r
+shiny::runApp("app")
+```
+
+Or launch it from the terminal:
+
+```bash
+Rscript -e "shiny::runApp('app')"
+```
+
+The app needs the API running (layer 2) to function. By default it connects to
+`http://localhost:8000`; enter a different URL in the sidebar if the API is on
+another host or port.
+
+### Workflow in the UI
+
+1. **Connect** — enter the API URL and click *Connect*. The sidebar dropdowns
+   for *Starting farm* and *Start month* are populated from `GET /metadata`.
+
+2. **Configure** — choose:
+   - Starting farm (generation ID)
+   - Start month
+   - Months to simulate
+   - Neighbourhood: radius in km or production zone number
+   - Tests at stamp-out, months to depopulation, number of simulations
+   - Disease and contact mode
+
+3. **Run** — click *Run simulation*. The app sends a `POST /simulate` request
+   and waits for the response. With 10 000 simulations this typically takes
+   10–60 seconds depending on neighbourhood size and available CPU cores.
+
+4. **Explore results** — farms appear on the map as coloured circles. The
+   colour encodes infection probability at the selected time horizon (3 / 6 / 12
+   / 24 months) on a yellow-to-red scale. The starting farm is shown in red
+   regardless of probability. Click a circle to see all four horizon values in a
+   popup.
+
+5. **Change time horizon** — the radio buttons below the map switch between
+   horizons without re-running the simulation.
+
+---
+
+## Deployment sketch
+
+A typical production deployment runs the API and app as separate long-lived
+processes, with the API started on a multi-core server to exploit parallel
+simulation:
+
+```
+[users]
+   │  HTTP
+   ▼
+[Shiny app]  ──POST /simulate──▶  [Plumber API  (Rscript api/run_api.R)]
+                                        │  mirai workers (n_cores - 1)
+                                        │  mori shared memory (Linux)
+                                        ▼
+                                  [C++ simulation core (RcppArmadillo)]
+```
+
+Environment variables for the API process:
+
+| Variable | Default | Description |
+|---|---|---|
+| `PDSIM_PORT` | `8000` | TCP port the API listens on |
+| `PDSIM_DATA_PATH` | package testdata | Directory with input CSV/RDS files |
+| `PDSIM_COMPANY_LAST_MONTH` | `X202405` | Last month with company data |
+| `PDSIM_TMIN_START` | (all available) | First month for temperature index |
+| `PDSIM_TMIN_END` | (all available) | Last month for temperature index |

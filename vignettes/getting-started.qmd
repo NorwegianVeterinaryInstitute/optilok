@@ -1,0 +1,280 @@
+---
+title: "Getting started with optilok"
+format: html
+vignette: >
+  %\VignetteIndexEntry{Getting started with optilok}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r}
+#| label: setup
+#| include: false
+```
+
+The `optilok` package implements a stochastic discrete-time SIR epidemic model
+based on Aldrin et al. (2015) for simulating the spread of PD (Pancreas Disease)
+and ISA (Infectious Salmon Anaemia) between Norwegian salmon farms.
+Infection dynamics are resolved within each monthly time step using an
+event-driven stochastic process.
+Each simulation run produces, for every farm in the neighbourhood, the
+probability of becoming infected within 3, 6, 12, and 24 months.
+
+## 1 — Load data
+
+All input matrices (fish counts, distances, hydrodynamic contacts, company
+ownership, production zones) are read from flat files and pre-processed by
+`load_simulation_data()`. The call below uses the small testdata bundled with
+the package; point `data_path` at your real data directory in production.
+
+```{r}
+#| label: load-data
+library(optilok)
+
+td <- system.file("testdata", package = "optilok")
+
+sim_data <- load_simulation_data(
+  data_path          = td,
+  company_last_month = "X201208",
+  tmin_start         = "X201203",
+  tmin_end           = "X201206"
+)
+```
+
+`load_simulation_data()` expands each farm's continuous production runs into
+separate generation rows (e.g. `12345_gen1`, `12345_gen2`). Check what is
+available before constructing a model:
+
+```{r}
+#| label: inspect-farms
+rownames(sim_data$aLaksOgOrretAlle)
+```
+
+## 2 — Create a model
+
+`PDModel` is an R6 class. Construct it by passing the loaded data and choosing
+a disease / contact-mode combination.
+
+Available combinations:
+
+| `Disease` | `contact_mode`         | Description                              |
+|-----------|------------------------|------------------------------------------|
+| `"PD"`    | `"Distance_only"`      | Distance-decay only (Aldrin 2015)        |
+| `"PD"`    | `"Distance_only_2020"` | Distance-decay, refitted April 2020      |
+| `"PD"`    | `"hydro_Yearly"`       | Distance + constant hydrodynamic contact |
+| `"ISA"`   | `"Distance_only"`      | ISA, distance-decay only                 |
+| `"ISA"`   | `"hydro_Yearly"`       | ISA, distance + constant hydro contact   |
+| `"ISA"`   | `"hydro_Monthly"`      | ISA, distance + monthly hydro contact    |
+
+```{r}
+#| label: create-model
+model <- PDModel$new(
+  Disease                       = "PD",
+  contact_mode                  = "Distance_only",
+  distAlle_ref                  = sim_data$distAlle,
+  contact_list_ref              = sim_data$contact_list,
+  CompanyAlle_ref               = sim_data$CompanyAlle,
+  aLaksOgOrretAlle_ref          = sim_data$aLaksOgOrretAlle,
+  vLaksOgOrretAlle_ref          = sim_data$vLaksOgOrretAlle,
+  logvektetaLaksOgOrretAlle_ref = sim_data$logvektetaLaksOgOrretAlle,
+  logvektetvLaksOgOrretAlle_ref = sim_data$logvektetvLaksOgOrretAlle,
+  aktiv_ref                     = sim_data$aktiv,
+  zone_data_ref                 = sim_data$zone_data
+)
+
+model$tminusentilen_alle <- sim_data$tminusentilen_alle
+```
+
+## 3 — Run a simulation
+
+`run_simulation()` requires a starting farm (a generation-expanded ID from
+step 1), a start month, the number of additional months to simulate, and a
+neighbourhood definition — either a radius in km (`innenKm`) or a production
+zone number (`PO`).
+
+```{r}
+#| label: run-simulation
+model$run_simulation(
+  lokStart        = "12345_gen1",
+  mndStart        = "X201203",
+  predMnder       = 5,          # 6 months total: X201203–X201208
+  innenKm         = 50,         # all testdata farms are within 50 km
+  antallTestes    = 5,
+  tidTilUtslaktet = 2,
+  sims            = 20
+)
+```
+
+### Reproducible results with a seed
+
+Pass `seed` to make results reproducible. The integer is used as the base for
+a per-iteration seed: iteration 1 receives `seed`, iteration 2 receives
+`seed + 1`, and so on. This design works identically in sequential and
+parallel mode — each Monte Carlo iteration is independently reproducible
+regardless of how many cores are used.
+
+```{r}
+#| label: run-with-seed
+model$run_simulation(
+  lokStart        = "12345_gen1",
+  mndStart        = "X201203",
+  predMnder       = 5,
+  innenKm         = 50,
+  antallTestes    = 5,
+  tidTilUtslaktet = 2,
+  sims            = 20,
+  seed            = 42          # reproducible run
+)
+
+first_run <- model$simulations$output_matrix_farms
+
+model$run_simulation(
+  lokStart        = "12345_gen1",
+  mndStart        = "X201203",
+  predMnder       = 5,
+  innenKm         = 50,
+  antallTestes    = 5,
+  tidTilUtslaktet = 2,
+  sims            = 20,
+  seed            = 42          # same seed → identical results
+)
+
+identical(first_run, model$simulations$output_matrix_farms)
+```
+
+The guarantee holds within one backend. The C++ and R backends agree in
+distribution but not run by run; see `vignette("reference-code")`.
+
+Without a seed (the default), each call draws from the current R RNG state,
+which is suitable for production runs where you want genuine stochastic
+variation across calls.
+
+### Sequential vs parallel execution
+
+By default the model uses the
+[mirai](https://cran.r-project.org/package=mirai) package to run each Monte
+Carlo iteration in parallel across available CPU cores. To force
+single-threaded execution — useful for debugging or environments without
+mirai — set the option before calling `run_simulation()`:
+
+```{r}
+#| label: sequential-option
+#| eval: false
+options(optilok.sequential = TRUE)   # single-threaded
+options(optilok.sequential = FALSE)  # parallel via mirai (default)
+```
+
+When `seed` is provided, both modes produce identical results.
+
+## 4 — Inspect results
+
+Results are stored in `model$simulations` after the run completes.
+
+### Per-farm infection probabilities
+
+`output_matrix_farms` gives, for each farm in the neighbourhood, the
+percentage of simulations in which that farm had at least one infected month
+within the given horizon.
+
+```{r}
+#| label: results-farms
+model$simulations$output_matrix_farms
+```
+
+Columns: `inf_3_months`, `inf_6_months`, `inf_12_months`, `inf_24_months`.
+Rows: farm generation IDs. Values are percentages (0–100).
+
+### Per-simulation farm counts
+
+`output_matrix_total` gives the absolute number of farms infected in each
+individual simulation at each horizon.
+
+```{r}
+#| label: results-total
+model$simulations$output_matrix_total
+```
+
+Rows: `Sim_1 … Sim_N`. Columns: same horizons as above.
+
+### Simulation traces
+
+`model$simulations$Infected_all` is a 3-D array `(farms × months × sims)`
+with month-by-month infection status for every simulation. Similarly,
+`active_LaksOgOrret_sim_all` records which farms were actively stocked.
+These are useful for detailed trace analysis or visualisation.
+
+```{r}
+#| label: results-dim
+dim(model$simulations$Infected_all)  # farms × months × sims
+```
+
+### Plotting results
+
+`plot_simulation_results()` gives a terminal-friendly view of the results: a
+ranked bar chart of the highest-risk farms (`which = "farms"`, the default),
+a histogram of infected-farm counts across simulation iterations
+(`which = "distribution"`), or a coordinate-based map (`which = "map"`,
+using `model$LD$zone_data`'s `Longitude_WGS84`/`Latitude_WGS84` columns —
+base graphics only, no basemap tiles or internet connection required):
+
+```{r}
+#| label: plot-farms
+plot_simulation_results(model)
+```
+
+```{r}
+#| label: plot-distribution
+plot_simulation_results(model, which = "distribution", horizon = "inf_12_months")
+```
+
+```{r}
+#| label: plot-map
+plot_simulation_results(model, which = "map")
+```
+
+`summarise_infection_probabilities()` returns the same per-farm ranking as a
+plain data frame, useful for further analysis:
+
+```{r}
+#| label: summarise-farms
+summarise_infection_probabilities(model$simulations, "inf_3_months")
+```
+
+### Drafting a report
+
+`draft_simulation_report()` writes a `.qmd` pre-filled with the summary table
+and both plots, plus empty "Interpretation" / "Recommendation" sections to
+fill in by hand:
+
+```{r}
+#| label: draft-report
+#| eval: false
+draft_simulation_report(model, path = "simulation-report.qmd")
+```
+
+## 5 — Using production zones instead of a radius
+
+Pass a zone number from `sim_data$zone_data$sone` as `PO` to restrict the
+neighbourhood to farms in that production zone. In the testdata farms 12345
+and 23456 are in zone 1, farm 34567 is in zone 2.
+
+```{r}
+#| label: run-PO
+#| eval: false
+model$run_simulation(
+  lokStart        = "12345_gen1",
+  mndStart        = "X201203",
+  predMnder       = 5,
+  PO              = 1,          # zone 1 only
+  antallTestes    = 5,
+  tidTilUtslaktet = 2,
+  sims            = 20
+)
+```
+
+## References
+
+Aldrin, M., Huseby, R. B., Diserud, O. H., Jansen, P. A., & Nordmo, R. (2015).
+Modelling the spread of Pancreas Disease (Salmon Alphavirus) among Norwegian
+salmon farms. *Preventive Veterinary Medicine*, 121(3–4), 281–288.
+<https://doi.org/10.1016/j.prevetmed.2015.06.005>

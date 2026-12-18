@@ -1,0 +1,47 @@
+Package: optilok
+Type: Package
+Title: Fish Farm PD/ISA Epidemic Simulation
+Version: 0.9.5
+Authors@R: c(
+    person("Novica", "Nakov", , "novica.nakov@vetinst.no", role = c("aut", "cre"),
+           comment = c(ORCID = "0009-0005-7773-7718")),
+    person("Lars", "Qviller", , "lars.qviller@vetinst.no", role = "aut",
+           comment = c(ORCID = "0000-0003-0663-5173")),
+    person("Norwegian Veterinary Institute", role = c("cph", "fnd"))
+  )
+Description: Stochastic discrete-time SIR simulation of PD and ISA viral spread
+    between Norwegian salmon farms, based on Aldrin et al. (2015)
+    <doi:10.1016/j.prevetmed.2015.06.005>. Each monthly time step uses an
+    event-driven stochastic infection process. The simulation core is implemented
+    in C++ via RcppArmadillo for performance. Optional parallelism over
+    simulation iterations is provided through the mirai package.
+License: Apache License (>= 2)
+URL: https://github.com/NorwegianVeterinaryInstitute/optilok,
+    https://NorwegianVeterinaryInstitute.github.io/optilok/
+BugReports: https://github.com/NorwegianVeterinaryInstitute/optilok/issues
+Encoding: UTF-8
+Depends:
+    R (>= 4.1.0)
+Imports:
+    R6,
+    abind,
+    dplyr,
+    glue,
+    Rcpp (>= 1.0.0)
+Suggests:
+    bench,
+    maps,
+    mirai,
+    mori (>= 0.2.1),
+    pkgdown,
+    plumber2,
+    qs2,
+    quarto,
+    testthat (>= 3.0.0)
+VignetteBuilder: quarto
+LinkingTo:
+    Rcpp,
+    RcppArmadillo
+Config/testthat/edition: 3
+Config/roxygen2/markdown: TRUE
+Config/roxygen2/version: 8.1.2

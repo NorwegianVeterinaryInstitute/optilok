@@ -1,0 +1,186 @@
+---
+title: "Parallel execution with mirai and mori"
+format: html
+vignette: >
+  %\VignetteIndexEntry{Parallel execution with mirai and mori}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r}
+#| label: setup
+#| include: false
+options(optilok.sequential = TRUE)
+```
+
+Running 10 000 Monte Carlo simulations sequentially takes minutes. `optilok`
+distributes the work across CPU cores via
+[mirai](https://cran.r-project.org/package=mirai) and, on Linux, reduces
+inter-process data transfer to near-zero with
+[mori](https://cran.r-project.org/package=mori) shared memory.
+
+## Architecture overview
+
+Each call to `run_simulation()` is a bag of `sims` independent Monte Carlo
+iterations. The fixed inputs — distance matrix, fish-count arrays, pre-computed
+log-weight matrices — never change across iterations. Only the SIR state and the
+random draws differ.
+
+The parallel strategy has two layers:
+
+1. **Batching** — iterations are split into one batch per worker
+   (`parallel::splitIndices(sims, n_workers)`). This keeps the number of mirai
+   tasks equal to the number of cores, so the fixed matrices are serialised
+   *once per worker* rather than once per simulation.
+
+2. **Shared memory (mori)** — when mori is installed, each fixed matrix is
+   placed into a POSIX shared-memory segment before the tasks are dispatched.
+   mirai serialises the object as a short name token; every worker resolves that
+   token to the same memory pages without copying. On Linux the objects are
+   ALTREP-backed, meaning the kernel maps the pages into the worker's address
+   space on first access rather than eagerly loading the entire array.
+
+```
+main process
+│
+├─ mori::share(dist_mat)       ← places data in /dev/shm, returns ALTREP handle
+├─ mori::share(contact_cube)
+├─ ...
+│
+└─ mirai::mirai(...)  ×  n_workers
+       │
+       ├─ receives name token  ← tiny, fast
+       └─ resolves to shared memory ← zero-copy on Linux
+```
+
+On Windows, mori materialises the data to a plain in-memory copy (Win32 file
+mapping without ALTREP), so the benefit is reduced but the code path is
+identical and results are numerically the same.
+
+## What gets shared
+
+The following read-only arrays are wrapped in `mori::share()` before dispatch:
+
+| Variable | Description |
+|---|---|
+| `lambdajz_mat` | Source-farm log-weight matrix (`n_farms × n_months`) |
+| `lambdaix_mat` | Dest-farm log-weight matrix |
+| `deltaiSusc_mat` | Static susceptibility mask (fish present) |
+| `dist_mat` | Sea-distance matrix (`n_farms × n_farms`) |
+| `contact_cube` | Hydrodynamic contact cube (`n_farms × n_farms × n_months`) |
+| `company_int` | Integer company-ID matrix |
+| `aLaksOgOrret_template` | Fish-count template (copied per iteration inside the worker) |
+| `eta_vec` | Per-farm eta coefficients |
+| `cal_months` | Calendar-month index vector |
+| `lambdabt_vec` | Month-specific transmission baseline vector |
+
+Small scalar parameters (`phi`, `phiC`, `theta0`, etc.) are passed as ordinary
+R objects — their serialisation overhead is negligible.
+
+## Automatic daemon management
+
+`run_simulation()` starts daemons automatically if none are running and tears
+them down afterwards. The number of daemons is capped at
+`min(detectCores() - 1, optilok.max_workers)`, defaulting to **8** regardless
+of the number of available cores. This keeps per-call startup cost predictable
+on large machines (64+ cores) where spawning all workers would dominate runtime
+for a single run.
+
+```r
+# Auto-starts up to 8 daemons, loads optilok on each, runs, then shuts down
+model$run_simulation(lokStart = "12345_gen1", mndStart = "X201203",
+                     predMnder = 5, innenKm = 50,
+                     antallTestes = 5, tidTilUtslaktet = 2, sims = 10000)
+```
+
+To use more workers for a single call, raise the cap before calling:
+
+```r
+options(optilok.max_workers = 32)
+model$run_simulation(...)
+```
+
+For repeated calls — e.g. inside a Plumber API that serves many requests — it
+is more efficient to pre-start daemons once at startup. `run_simulation()`
+detects existing daemons and skips the startup/teardown entirely:
+
+```r
+# At API startup — amortises library loading across all subsequent calls
+mirai::daemons(parallel::detectCores() - 1L)
+mirai::everywhere(library(optilok))
+
+model$run_simulation(...)  # no per-call overhead
+model$run_simulation(...)  # same daemons reused
+
+mirai::daemons(0)          # shutdown when done
+```
+
+## Forcing sequential mode
+
+Set `options(optilok.sequential = TRUE)` to bypass mirai entirely. This is
+useful for debugging, profiling, or environments without the package:
+
+```r
+options(optilok.sequential = TRUE)
+model$run_simulation(...)
+```
+
+## Verifying shared memory on Linux
+
+`inspect_altrep_cpp()` (internal diagnostic function) reports whether an object
+is ALTREP-backed and whether its data pointer was already available before
+forcing access:
+
+```r
+library(mori)
+m <- matrix(runif(1e6), nrow = 1000)
+s <- mori::share(m)
+
+optilok::inspect_altrep_cpp(s)
+# On Linux:
+# $is_altrep
+# [1] TRUE
+# $zero_copy
+# [1] TRUE
+
+# On Windows (mori materialises to plain REALSXP):
+# $is_altrep
+# [1] FALSE
+# $zero_copy
+# [1] FALSE
+```
+
+## Reproducibility with seeds
+
+Seeds work identically in sequential and parallel mode. Each iteration `i`
+receives `seed + i - 1` as its RNG seed, so every Monte Carlo draw is
+independently reproducible regardless of how many cores are used or how batches
+are arranged.
+
+```r
+model$run_simulation(..., seed = 42)
+first  <- model$simulations$output_matrix_farms
+
+model$run_simulation(..., seed = 42)
+second <- model$simulations$output_matrix_farms
+
+identical(first, second)  # TRUE
+```
+
+## Installation
+
+mirai is in `Suggests`; install it to enable parallel execution:
+
+```r
+install.packages("mirai")
+```
+
+mori is also in `Suggests`; install it on Linux for shared-memory zero-copy:
+
+```r
+install.packages("mori")
+```
+
+Neither package is required — `run_simulation()` falls back to sequential
+execution when mirai is absent, and falls back to ordinary serialisation when
+mori is absent.
