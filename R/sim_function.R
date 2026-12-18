@@ -219,7 +219,7 @@ run_one_sim_r <- function(
 # Column indices of the simulation window covered by an `months`-month
 # horizon: the start month (column 1) plus `months` more, capped at `n_mnd`.
 # The reference code had a bug here: its 24-month horizon used 24 columns
-# (start + 23), one fewer than the other horizons (#75).
+# (start + 23), one fewer than the other horizons.
 horizon_idx <- function(n_mnd, months) {
   seq_len(min(n_mnd, months + 1L))
 }
