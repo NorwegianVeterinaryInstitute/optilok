@@ -4,12 +4,15 @@
 name: PR title
 
 on:
-  # Safe with pull_request_target: the PR code is never checked out.
-  pull_request_target:
+  # pull_request, not pull_request_target: GitHub blocks pull_request_target
+  # on public repositories by default, and the check needs no write access.
+  pull_request:
     types:
       - opened
       - reopened
       - edited
+      # Re-run on new commits so the check exists on the latest head commit.
+      - synchronize
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
