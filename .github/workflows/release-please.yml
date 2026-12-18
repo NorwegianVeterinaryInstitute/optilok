@@ -83,8 +83,8 @@ jobs:
           git push origin "$PR_BRANCH"
 
       # release-please bumps the version in CITATION.cff and .zenodo.json
-      # (extra-files) but
-      # cannot set dates, so set both to the day the PR was updated.
+      # (extra-files) but cannot set dates, so set both to the day the PR
+      # was updated.
       - name: Update release dates in CITATION.cff and .zenodo.json
         if: ${{ steps.release.outputs.pr }}
         env:
