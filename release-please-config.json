@@ -4,7 +4,11 @@
       "release-type": "r",
       "package-name": "",
       "changelog-path": "CHANGELOG.md",
-      "extra-files": ["DESCRIPTION", "CITATION.cff"],
+      "extra-files": [
+        "DESCRIPTION",
+        "CITATION.cff",
+        {"jsonpath": "$.version", "path": ".zenodo.json", "type": "json"}
+      ],
       "changelog-sections": [
         {"type": "feat",     "section": "New features"},
         {"type": "fix",      "section": "Bug fixes"},
