@@ -1,10 +1,10 @@
-<!-- badges start -->
+<!-- badges: start -->
 [![R CMD Check](https://github.com/NorwegianVeterinaryInstitute/optilok/actions/workflows/R-CMD-check.yml/badge.svg)](https://github.com/NorwegianVeterinaryInstitute/optilok/actions/workflows/R-CMD-check.yml)
 [![Release Please](https://github.com/NorwegianVeterinaryInstitute/optilok/actions/workflows/release-please.yml/badge.svg)](https://github.com/NorwegianVeterinaryInstitute/optilok/actions/workflows/release-please.yml)
 [![Citation](https://github.com/NorwegianVeterinaryInstitute/optilok/actions/workflows/cffconvert.yml/badge.svg)](https://github.com/NorwegianVeterinaryInstitute/optilok/actions/workflows/cffconvert.yml)
 [![Dependabot Updates](https://github.com/NorwegianVeterinaryInstitute/optilok/actions/workflows/dependabot/dependabot-updates/badge.svg)](https://github.com/NorwegianVeterinaryInstitute/optilok/actions/workflows/dependabot/dependabot-updates)
 [![DOI](https://zenodo.org/badge/github/1501950525.svg)](https://doi.org/10.5281/zenodo.25382685)
-<!-- badges end -->
+<!-- badges: end -->
 
 # optilok
 

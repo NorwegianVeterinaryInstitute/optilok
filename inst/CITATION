@@ -27,8 +27,7 @@ bibentry(
   author = authors,
   year = year,
   note = paste("R package version", meta$Version),
-  url = trimws(strsplit(meta$URL, ",")[[1]][[1]])
-  # Once the package has a Zenodo DOI, add the concept DOI (it resolves to
-  # the latest version):
-  # doi = "10.5281/zenodo.XXXXXXX"
+  url = trimws(strsplit(meta$URL, ",")[[1]][[1]]),
+  # Zenodo concept DOI: resolves to the latest version.
+  doi = "10.5281/zenodo.25382685"
 )
