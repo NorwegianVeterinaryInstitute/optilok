@@ -1,6 +1,6 @@
 Package: optilok
 Type: Package
-Title: Fish Farm PD/ISA Epidemic Simulation
+Title: Simulate PD and ISA Spread Between Norwegian Salmon Farms
 Version: 0.10.0
 Authors@R: c(
     person("Novica", "Nakov", , "novica.nakov@vetinst.no", role = c("aut", "cre"),
